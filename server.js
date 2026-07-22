@@ -238,16 +238,27 @@ io.on("connection", (socket) => {
 
   // ── Resume chat after temporary disconnect ────────────────────────────────
   socket.on("resume_chat", ({ roomId, resumeToken }) => {
-    if (typeof roomId !== "string" || typeof resumeToken !== "string") return;
+    if (typeof roomId !== "string" || typeof resumeToken !== "string") {
+      socket.emit("resume_failed", { reason: "Invalid resume parameters" });
+      return;
+    }
 
     const room = activeRooms.get(roomId);
-    if (!room) return;
+    if (!room) {
+      console.log(`[resume] Room ${roomId} not found - session expired`);
+      socket.emit("resume_failed", { reason: "Room not found" });
+      return;
+    }
 
     const previousSocketId = Object.keys(room.resumeTokens).find(
       (sid) => room.resumeTokens[sid] === resumeToken,
     );
 
-    if (!previousSocketId) return;
+    if (!previousSocketId) {
+      console.log(`[resume] Invalid resume token for room ${roomId}`);
+      socket.emit("resume_failed", { reason: "Invalid resume token" });
+      return;
+    }
 
     if (room.disconnectTimers[previousSocketId]) {
       clearTimeout(room.disconnectTimers[previousSocketId]);
