@@ -62,19 +62,36 @@ function buildMessageHistoryForSocket(room, socketId) {
   });
 }
 
+function removeWaitingEntry(socketId) {
+  const existingIdx = waitingQueue.findIndex((u) => u.socketId === socketId);
+  if (existingIdx !== -1) waitingQueue.splice(existingIdx, 1);
+}
+
+function takeNextWaitingPartner() {
+  while (waitingQueue.length > 0) {
+    const partner = waitingQueue.shift();
+    const partnerSocket = io.sockets.sockets.get(partner.socketId);
+
+    if (!partnerSocket) continue;
+    if (socketToRoom.has(partner.socketId)) continue;
+
+    return partner;
+  }
+
+  return null;
+}
+
 io.on("connection", (socket) => {
   console.log(`[connect] ${socket.id}`);
 
   // ── Join the waiting queue ──────────────────────────────────────────────────
   socket.on("find_chat", ({ username, photoData }) => {
     // Remove any previous queue entry for this socket (safety)
-    const existingIdx = waitingQueue.findIndex((u) => u.socketId === socket.id);
-    if (existingIdx !== -1) waitingQueue.splice(existingIdx, 1);
+    removeWaitingEntry(socket.id);
 
     // If someone is already waiting, pair them
-    if (waitingQueue.length > 0) {
-      const partner = waitingQueue.shift();
-
+    const partner = takeNextWaitingPartner();
+    if (partner) {
       const roomId = `room_${socket.id}_${partner.socketId}`;
       const socketResumeToken = randomUUID();
       const partnerResumeToken = randomUUID();
@@ -266,8 +283,7 @@ io.on("connection", (socket) => {
     console.log(`[disconnect] ${socket.id}`);
 
     // Remove from waiting queue if present
-    const idx = waitingQueue.findIndex((u) => u.socketId === socket.id);
-    if (idx !== -1) waitingQueue.splice(idx, 1);
+    removeWaitingEntry(socket.id);
 
     // End chat only after a grace period to allow mobile background reconnects.
     scheduleDisconnectEnd(socket.id);
