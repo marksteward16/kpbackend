@@ -67,12 +67,14 @@ function removeWaitingEntry(socketId) {
   if (existingIdx !== -1) waitingQueue.splice(existingIdx, 1);
 }
 
-function takeNextWaitingPartner() {
+function takeNextWaitingPartner(currentSocketId) {
   while (waitingQueue.length > 0) {
     const partner = waitingQueue.shift();
     const partnerSocket = io.sockets.sockets.get(partner.socketId);
 
+    // Skip if: socket doesn't exist, is the current user, or already in a room
     if (!partnerSocket) continue;
+    if (partner.socketId === currentSocketId) continue;
     if (socketToRoom.has(partner.socketId)) continue;
 
     return partner;
@@ -90,8 +92,25 @@ io.on("connection", (socket) => {
     removeWaitingEntry(socket.id);
 
     // If someone is already waiting, pair them
-    const partner = takeNextWaitingPartner();
+    const partner = takeNextWaitingPartner(socket.id);
     if (partner) {
+      // Verify partner socket still exists and is valid
+      const partnerSocket = io.sockets.sockets.get(partner.socketId);
+      if (!partnerSocket || socketToRoom.has(partner.socketId)) {
+        // Partner became stale; add current user to queue and continue
+        waitingQueue.push({
+          socketId: socket.id,
+          username,
+          photoData:
+            typeof photoData === "string" && photoData.length > 0
+              ? photoData
+              : null,
+        });
+        socket.emit("waiting");
+        console.log(`[queue] ${username} is waiting (partner stale)`);
+        return;
+      }
+
       const roomId = `room_${socket.id}_${partner.socketId}`;
       const socketResumeToken = randomUUID();
       const partnerResumeToken = randomUUID();
